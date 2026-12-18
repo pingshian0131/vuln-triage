@@ -1,0 +1,5 @@
+# Assets that may be actively verified (ARTEX). Anything not listed here is triaged
+# from collected state only and is never probed.
+
+[scope]
+"deploy-watchdog-demo-site-1" = "http://100.84.251.94:8095"

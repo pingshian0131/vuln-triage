@@ -1,0 +1,56 @@
+# Thresholds and environment knowledge for vulnerability triage.
+
+[thresholds]
+epss_high = 0.5        # P1 when exposed and EPSS above this
+cvss_critical = 9.0    # P1 when exposed and CVSS at or above this
+cvss_schedule = 7.0    # P2 at or above this (or EPSS >= epss_schedule)
+epss_schedule = 0.1
+
+[network]
+# Address ranges that count as "tailnet" rather than public or LAN
+tailnet = ["100.64.0.0/10", "fd7a:115c:a1e0::/48"]
+
+# Host OS packages that run as programs. A package listed here is "in use" only when one of
+# its processes runs on the host (not inside a container); otherwise its findings are Filtered.
+# Key: source package name (dpkg ${source:Package}); value: process names as `ps -o comm` shows them.
+# Packages not listed (mostly libraries) cannot be tied to a process and are rated without exposure.
+[host.package_processes]
+openssh = ["sshd"]
+systemd = ["systemd", "systemd-resolve", "systemd-network", "systemd-journal", "systemd-logind", "systemd-udevd"]
+tailscale = ["tailscaled"]
+cloudflared = ["cloudflared"]
+"docker.io" = ["dockerd", "docker-proxy"]
+"docker-ce" = ["dockerd", "docker-proxy"]
+containerd = ["containerd", "containerd-shim"]
+"containerd.io" = ["containerd", "containerd-shim"]
+nodejs = ["node", "node-MainThread", "nodejs"]
+"python3.12" = ["python3", "python3.12"]
+rsyslog = ["rsyslogd"]
+snapd = ["snapd"]
+cron = ["cron"]
+polkit = ["polkitd"]
+modemmanager = ["ModemManager"]
+udisks2 = ["udisksd"]
+upower = ["upowerd"]
+fwupd = ["fwupd"]
+"multipath-tools" = ["multipathd"]
+dbus = ["dbus-daemon"]
+nginx = ["nginx"]
+"postgresql-16" = ["postgres"]
+"unattended-upgrades" = ["unattended-upgr"]
+
+# Source packages whose code runs below the guest OS on a virtual machine.
+[host]
+vm_firmware = ["intel-microcode", "amd64-microcode", "linux-firmware"]
+kernel_sources = ["linux", "linux-signed", "linux-meta", "linux-hwe-6.8", "linux-signed-hwe-6.8", "linux-meta-hwe-6.8"]
+
+# Language runtimes checked inside containers, beyond what package managers report.
+[runtimes.node]
+nvd_keyword = "Node.js"
+cna_ids = ["ce714d77-add3-4f53-aff5-83d477b104bb"]   # OpenJS Foundation
+products = [["nodejs", "node"], ["nodejs", "node.js"]]
+nodejs_core_db = true
+
+[review]
+# Findings sent to the review hook (LLM / ARTEX): P0, P1, NeedsReview, and critical CVSS with no EPSS yet.
+critical_without_epss = true
