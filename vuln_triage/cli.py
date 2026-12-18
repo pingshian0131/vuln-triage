@@ -40,7 +40,24 @@ def load_toml(path: Path) -> dict:
     return tomllib.loads(path.read_text()) if path.exists() else {}
 
 
-def triage(ctx: dict, cfg: dict, scope: dict, cache: Cache, out: Path) -> dict:
+def diff(prev: dict, findings) -> dict:
+    """What changed since the previous run: resolved and new findings, ranked P0-P2 plus NeedsReview."""
+    key = lambda vid, asset, comp: f"{vid}|{asset}|{comp}"
+    now = {key(f.vuln_id, f.asset.name, f.component.name): f for f in findings}
+    before = {key(f["vuln_id"], f["asset"]["name"], f["component"]["name"]): f for f in prev.get("findings", [])}
+    notable = ("P0", "P1", "P2", "NeedsReview")
+    resolved = [{"vuln_id": f["vuln_id"], "asset": f["asset"]["name"], "priority": f["priority"],
+                 "component": f"{f['component']['name']} {f['component']['version']}"}
+                for k, f in before.items() if k not in now and f["priority"] in notable]
+    new = [{"vuln_id": f.vuln_id, "asset": f.asset.name, "priority": f.priority,
+            "component": f"{f.component.name} {f.component.version}"}
+           for k, f in now.items() if k not in before and f.priority in notable]
+    return {"previous": prev.get("meta", {}).get("triaged_at"), "resolved": resolved, "new": new,
+            "resolved_total": sum(1 for k in before if k not in now),
+            "new_total": sum(1 for k in now if k not in before)}
+
+
+def triage(ctx: dict, cfg: dict, scope: dict, cache: Cache, out: Path, previous: Path | None = None) -> dict:
     assets, comps, notes = inventory.build(ctx, cfg)
     oc_rows = matcher.fetch_opencve(cache, notes)
     findings = matcher.match_osv(comps, assets, cache) + matcher.match_runtimes(
@@ -57,10 +74,14 @@ def triage(ctx: dict, cfg: dict, scope: dict, cache: Cache, out: Path) -> dict:
     findings.sort(key=rules.sort_key)
 
     out.mkdir(parents=True, exist_ok=True)
+    prev_path = previous or (out / "triage.json")
+    prev = json.loads(prev_path.read_text()) if prev_path.exists() else None
     meta = {"host": ctx["host"]["hostname"], "collected_at": ctx["collected_at"],
             "triaged_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "assets": len(assets), "components": len(comps), "notes": notes, "opencve": watched,
             "images": {c["name"]: c.get("image_id") for c in ctx.get("containers", [])}}
+    if prev:
+        meta["changes"] = diff(prev, findings)
     queue = hooks.review_queue(findings, scope)
     doc = json_report.write(out / "triage.json", meta, findings)
     markdown.write(out / "triage.md", meta, findings, queue)
@@ -82,6 +103,7 @@ def main(argv=None) -> int:
     r.add_argument("--config", type=Path, default=ROOT / "config" / "triage.toml")
     r.add_argument("--assets", type=Path, default=ROOT / "config" / "assets.toml")
     r.add_argument("--offline", action="store_true", help="use cached API data only")
+    r.add_argument("--previous", type=Path, help="triage.json to compare with (default: the one in --out)")
     a = ap.parse_args(argv)
     envfile.load()
 
@@ -92,7 +114,7 @@ def main(argv=None) -> int:
     if not a.context:
         a.out.mkdir(parents=True, exist_ok=True)
         (a.out / "context.json").write_text(json.dumps(ctx, indent=1))
-    triage(ctx, load_toml(a.config), load_toml(a.assets).get("scope", {}), Cache(offline=a.offline), a.out)
+    triage(ctx, load_toml(a.config), load_toml(a.assets).get("scope", {}), Cache(offline=a.offline), a.out, a.previous)
     return 0
 
 

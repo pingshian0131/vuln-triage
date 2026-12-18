@@ -228,3 +228,17 @@ class Verifications(unittest.TestCase):
         self.assertEqual(parse_verdict("## VERDICT: affected but not reachable\n..."), "affected but not reachable")
         self.assertEqual(parse_verdict("Verdict: **not affected**"), "not affected")
         self.assertIsNone(parse_verdict("no conclusion here"))
+
+
+class Diff(unittest.TestCase):
+    def test_resolved_and_new(self):
+        from vuln_triage.cli import diff
+        assets, comps, _ = inventory.build(CTX, CFG)
+        node = next(c for c in comps if c.name == "node")
+        f = Finding(vuln_id="CVE-2026-9999", aliases=[], component=node, asset=assets["web"], priority="P1")
+        prev = {"meta": {"triaged_at": "t0"}, "findings": [
+            {"vuln_id": "CVE-2026-143945", "priority": "P2", "asset": {"name": "web"},
+             "component": {"name": "node", "version": "26.15.0"}}]}
+        d = diff(prev, [f])
+        self.assertEqual([r["vuln_id"] for r in d["resolved"]], ["CVE-2026-143945"])
+        self.assertEqual([r["vuln_id"] for r in d["new"]], ["CVE-2026-9999"])

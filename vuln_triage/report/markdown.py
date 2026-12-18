@@ -29,6 +29,14 @@ def render(meta: dict, findings: list[Finding], review: list[dict]) -> str:
                "Filtered": "does not apply here (not running, dev-only, unused tooling)"}
     for p in PRIORITY_ORDER:
         L.append(f"| {p} | {counts.get(p, 0)} | {meaning[p]} |")
+    ch = meta.get("changes")
+    if ch:
+        L += ["", f"**Since the previous run** ({ch['previous']}): {ch['resolved_total']} findings resolved, "
+                  f"{ch['new_total']} new.", ""]
+        for r in ch["resolved"]:
+            L.append(f"- ✅ Resolved: **{r['vuln_id']}** ({r['priority']}) in {r['component']} on {r['asset']}")
+        for r in ch["new"]:
+            L.append(f"- 🆕 New: **{r['vuln_id']}** ({r['priority']}) in {r['component']} on {r['asset']}")
     if meta.get("notes"):
         L += ["", "**Coverage notes**", ""] + [f"- {n}" for n in meta["notes"]]
 
