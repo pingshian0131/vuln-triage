@@ -37,7 +37,8 @@ def render(meta: dict, findings: list[Finding], review: list[dict]) -> str:
         if not group:
             continue
         L += ["", f"## {p} ({len(group)})", ""]
-        detailed = [f for f in group if p in ("P0", "P1", "NeedsReview") or f.review]
+        detailed = [f for f in group if p in ("P0", "P1", "NeedsReview") or f.review
+                    or any(x.startswith("artex:") for x in f.sources)]
         rest = [f for f in group if f not in detailed]
         if detailed:
             for f in detailed:

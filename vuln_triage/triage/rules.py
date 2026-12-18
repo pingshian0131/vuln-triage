@@ -208,6 +208,37 @@ def flag_reviews(findings: list[Finding], cfg: dict) -> None:
             and f.cvss >= th["cvss_critical"] and f.epss is None)
 
 
+def apply_verifications(findings: list[Finding], verifications: list[dict]) -> None:
+    """Fold verdicts of finished verification tasks (ARTEX) into matching findings.
+
+    A verdict is about one CVE on one asset; it is used while that finding still exists
+    (an upgrade makes the finding, and with it the verdict, go away).
+    """
+    latest: dict[tuple, dict] = {}
+    for v in verifications:
+        key = (v.get("vuln_id"), v.get("asset"))
+        if key not in latest or (v.get("finished_at") or "") > (latest[key].get("finished_at") or ""):
+            latest[key] = v
+    for f in findings:
+        v = latest.get((f.vuln_id, f.asset.name))
+        if not v or not v.get("verdict"):
+            continue
+        note = f"verified by ARTEX task {v['task_id']} ({(v.get('finished_at') or '')[:10]}): {v['verdict']}"
+        f.sources = sorted(set(f.sources + [f"artex:{v['task_id']}"]))
+        if v["verdict"] == "affected and reachable":
+            if f.priority not in ("P0", "P1"):
+                f.reasons.insert(0, f"{note}: raised from {f.priority}")
+                f.priority = "P1"
+            else:
+                f.reasons.insert(0, note)
+            f.review = True
+        elif v["verdict"] in ("affected but not reachable", "not affected"):
+            f.reasons.insert(0, note)
+            f.review = False  # answered; do not queue it for verification again
+        else:
+            f.reasons.insert(0, note)
+
+
 PRIORITY_ORDER = ["P0", "P1", "NeedsReview", "P2", "P3", "Filtered"]
 
 

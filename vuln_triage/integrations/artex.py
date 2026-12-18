@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import os
 import sys
 import time
@@ -31,6 +32,7 @@ from pathlib import Path
 from .. import envfile
 
 ROOT = Path(__file__).resolve().parents[2]
+VERIFICATIONS = ROOT / "state" / "verifications.json"   # verdicts of finished verification tasks
 TERMINAL = {"done", "timeout", "failed", "stopped", "archived", "canceled"}
 COMPANY_PREFIX = "vuln-triage"
 
@@ -158,11 +160,55 @@ def wait(api: Artex, task_id: int, budget_s: int, out: Path | None) -> dict:
               "goals_met": t.get("goals_met"), "goals_total": t.get("goals_total"),
               "findings": [{k: f.get(k) for k in ("id", "vulnclass", "severity", "summary", "status",
                                                     "verification_status", "poe_level")} for f in findings]}
+    # Workers write their conclusion as files in the task workspace; /api/report only lists findings.
+    verdict_files = {}
+    try:
+        listing = api.get(f"/api/workspace/list?path=tasks/{task_id}/main")
+        for e in listing.get("entries", []):
+            if not e.get("dir") and e["name"].endswith(".md"):
+                verdict_files[e["name"]] = api.raw(
+                    "GET", "/api/workspace/download?path=" + urllib.parse.quote(e["path"])).decode(errors="replace")
+    except SystemExit:
+        pass
+    text = "\n".join(verdict_files.values())
+    result["verdict"] = parse_verdict(text)
+    name = t.get("name") or ""
+    m = re.match(r"verify-(CVE-\d+-\d+)-(.+)-\d{8}$", name)
+    result["vuln_id"], result["asset"] = (m.group(1), m.group(2)) if m else (None, None)
+    result["finished_at"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if out:
         out.mkdir(parents=True, exist_ok=True)
         (out / f"artex-task-{task_id}.json").write_text(json.dumps(result, indent=2, ensure_ascii=False))
         (out / f"artex-task-{task_id}-report.md").write_bytes(api.raw("GET", f"/api/report?task={task_id}"))
+        for fname, body in verdict_files.items():
+            (out / f"artex-task-{task_id}-{fname}").write_text(body)
+    if result["vuln_id"] and result["verdict"] and last == "done":
+        record_verification(result)
     return result
+
+
+VERDICTS = ["affected and reachable", "affected but not reachable", "not affected", "inconclusive"]
+
+
+def parse_verdict(text: str) -> str | None:
+    """The goal asks for one of four verdicts; take the first one stated on a 'verdict' line."""
+    for line in text.splitlines():
+        low = line.lower()
+        if "verdict" in low:
+            for v in VERDICTS:
+                if v in low:
+                    return v
+    return None
+
+
+def record_verification(result: dict, path: Path | None = None) -> None:
+    path = path or VERIFICATIONS
+    data = json.loads(path.read_text()) if path.exists() else []
+    data = [d for d in data if d.get("task_id") != result["task_id"]]
+    data.append({k: result.get(k) for k in ("vuln_id", "asset", "task_id", "verdict", "finished_at",
+                                             "goals_met", "goals_total")} | {"findings": len(result["findings"])})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2))
 
 
 def main(argv=None) -> int:
@@ -198,7 +244,8 @@ def main(argv=None) -> int:
         resp = api.post("/api/tasks", t["body"])
         for text in t["deny"]:
             api.post(f"/api/tasks/{resp.get('id')}/constraints", {"kind": "deny", "text": text})
-        created.append({"task_id": resp.get("id"), "name": t["body"]["name"]})
+        created.append({"task_id": resp.get("id"), "name": t["body"]["name"],
+                        "vuln_id": t["vuln_id"], "asset": t["asset"]})
         print(f"[artex] created task {resp.get('id')}: {t['body']['name']}", file=sys.stderr)
     if a.out:
         a.out.mkdir(parents=True, exist_ok=True)

@@ -51,6 +51,9 @@ def triage(ctx: dict, cfg: dict, scope: dict, cache: Cache, out: Path) -> dict:
     for f in findings:
         rules.decide(f, cfg["thresholds"])
     rules.flag_reviews(findings, cfg)
+    vpath = ROOT / "state" / "verifications.json"
+    if vpath.exists():
+        rules.apply_verifications(findings, json.loads(vpath.read_text()))
     findings.sort(key=rules.sort_key)
 
     out.mkdir(parents=True, exist_ok=True)

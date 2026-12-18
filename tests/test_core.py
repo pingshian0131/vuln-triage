@@ -193,3 +193,38 @@ class RuntimeRecords(unittest.TestCase):
         self.assertFalse(versions.in_cve_affected("17.12", e))
         self.assertTrue(versions.in_cve_affected("17.6", e))
         self.assertFalse(versions.in_cve_affected("16.9", e))
+
+
+class Verifications(unittest.TestCase):
+    def setUp(self):
+        self.assets, comps, _ = inventory.build(CTX, CFG)
+        self.node = next(c for c in comps if c.name == "node")
+
+    def make(self):
+        f = Finding(vuln_id="CVE-2026-143945", aliases=[], component=self.node, asset=self.assets["web"],
+                    cvss=9.8, cvss_vector="CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")
+        rules.decide(f, TH)
+        rules.flag_reviews([f], CFG)
+        return f
+
+    def test_not_reachable_clears_review(self):
+        f = self.make()
+        rules.apply_verifications([f], [{"vuln_id": "CVE-2026-143945", "asset": "web", "task_id": "25",
+                                         "verdict": "affected but not reachable", "finished_at": "2026-12-18T04:11:00Z"}])
+        self.assertEqual(f.priority, "P2")
+        self.assertFalse(f.review)
+        self.assertIn("affected but not reachable", f.reasons[0])
+        self.assertIn("artex:25", f.sources)
+
+    def test_reachable_raises_to_p1(self):
+        f = self.make()
+        rules.apply_verifications([f], [{"vuln_id": "CVE-2026-143945", "asset": "web", "task_id": "26",
+                                         "verdict": "affected and reachable", "finished_at": "2026-12-18T05:00:00Z"}])
+        self.assertEqual(f.priority, "P1")
+        self.assertTrue(f.review)
+
+    def test_parse_verdict(self):
+        from vuln_triage.integrations.artex import parse_verdict
+        self.assertEqual(parse_verdict("## VERDICT: affected but not reachable\n..."), "affected but not reachable")
+        self.assertEqual(parse_verdict("Verdict: **not affected**"), "not affected")
+        self.assertIsNone(parse_verdict("no conclusion here"))

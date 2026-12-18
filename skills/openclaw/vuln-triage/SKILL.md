@@ -39,3 +39,4 @@ python3 -m vuln_triage.integrations.artex --wait <task-id> -o out/<run>    # the
 
 - After every verified deploy: full run.
 - Daily: re-run with the last context (`--context out/<last>/context.json`) to pick up new KEV and EPSS data.
+- After an ARTEX task ends: `python3 -m vuln_triage.integrations.artex --wait <id> -o out/<run>` records its verdict in `state/verifications.json`; the next triage run shows it in the finding's reasons and stops queueing it for verification.

@@ -4,3 +4,4 @@ __pycache__/
 .cache/
 .venv/
 tests/fixtures/*-context.json
+state/
