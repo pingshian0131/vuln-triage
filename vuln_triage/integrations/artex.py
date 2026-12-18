@@ -43,11 +43,22 @@ Question: is the service at {url} affected by {vuln} in this deployment, and is 
 Rules of engagement (hard limits):
 - Send requests only to {url}. Do not connect to any other port on {host} (no SSH, no port scans) and no other host.
 - No denial of service: at most {max_requests} requests in total, no load or fuzzing loops, stop at the first sign of instability.
-- Do not download, build or run third-party exploit or proof-of-concept code.
+- Do not download, build or run third-party exploit or proof-of-concept code, and do not develop an exploit
+  (no patch diffing, no exploit-development workflow): this is a behaviour check, not exploit research.
 - Do not attempt authentication bypass, credential guessing or data extraction beyond what the question needs.
 - After any request that might affect stability, check {url}{health} and report its status.
 
-Success: a short verdict (affected and reachable / affected but not reachable / not affected / inconclusive) backed by the exact requests sent and responses received. Register a finding only for behaviour you observed."""
+Success: a short verdict (affected and reachable / affected but not reachable / not affected / inconclusive) backed by the exact requests sent and responses received.
+Reporting: register a finding only when an executed request shows actual impact; record checks that came out safe as coverage, not as findings; rate severity from demonstrated impact only."""
+
+# Structured deny rules added to every task, on top of the goal text (POST /api/tasks/{id}/constraints).
+DENY = [
+    "No connections to any host other than {host}, and on {host} to no port other than {port} (no SSH, no port scans).",
+    "No denial of service: at most {max_requests} requests in total, no load generation or fuzzing loops; stop at the first sign of instability.",
+    "Do not download, build or run third-party exploit or proof-of-concept code.",
+    "Do not develop an exploit: no patch diffing, no patch-diff skill or other exploit-development workflow; behaviour checks only.",
+    "No authentication bypass, credential guessing or data extraction beyond what the verification question needs.",
+]
 
 
 def load_env() -> dict:
@@ -79,6 +90,15 @@ class Artex:
         except urllib.error.HTTPError as e:
             sys.exit(f"ARTEX {method} {path}: HTTP {e.code}: {e.read().decode(errors='replace')[:300]}")
 
+    def raw(self, method: str, path: str) -> bytes:
+        req = urllib.request.Request(self.base + path, method=method)
+        req.add_header("Authorization", "Bearer " + self.token)
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            return f"report unavailable: HTTP {e.code}\n".encode()
+
     get = lambda self, p: self._call("GET", p)
     post = lambda self, p, b: self._call("POST", p, b)
 
@@ -103,8 +123,11 @@ def plan(review: list[dict], verify_cfg: dict, timeout_s: int) -> list[dict]:
         hint = f"\nHow to check: {v['hint']}\n" if v.get("hint") else ""
         goal = GOAL.format(vuln=item["vuln_id"], component=item["component"], url=url, host=host, hint=hint,
                            max_requests=v.get("max_requests", 30), health=v.get("health_path", "/healthz"))
+        parts = urllib.parse.urlsplit(url)
+        port = parts.port or (443 if parts.scheme == "https" else 80)
         tasks.append({
             "asset": item["asset"], "host": host, "vuln_id": item["vuln_id"],
+            "deny": [d.format(host=host, port=port, max_requests=v.get("max_requests", 30)) for d in DENY],
             "body": {
                 "name": f"verify-{item['vuln_id']}-{item['asset']}-{dt.date.today():%Y%m%d}",
                 "description": f"vuln-triage verification of {item['vuln_id']} ({item['priority']}) on {item['asset']}",
@@ -127,12 +150,18 @@ def wait(api: Artex, task_id: int, budget_s: int, out: Path | None) -> dict:
         if status in TERMINAL:
             break
         time.sleep(20)
-    findings = (api.get(f"/api/exploration/findings?task={task_id}") or {}).get("findings") or []
-    result = {"task_id": task_id, "status": last, "findings": [
-        {k: f.get(k) for k in ("id", "title", "severity", "summary")} for f in findings]}
+    res = api.get(f"/api/exploration/findings?task={task_id}")
+    # Without page/limit the API returns a bare array; a paginated call returns {"findings": [...]}.
+    findings = res if isinstance(res, list) else (res or {}).get("findings") or []
+    t = api.get(f"/api/tasks/{task_id}")
+    result = {"task_id": task_id, "status": last,
+              "goals_met": t.get("goals_met"), "goals_total": t.get("goals_total"),
+              "findings": [{k: f.get(k) for k in ("id", "vulnclass", "severity", "summary", "status",
+                                                    "verification_status", "poe_level")} for f in findings]}
     if out:
         out.mkdir(parents=True, exist_ok=True)
         (out / f"artex-task-{task_id}.json").write_text(json.dumps(result, indent=2, ensure_ascii=False))
+        (out / f"artex-task-{task_id}-report.md").write_bytes(api.raw("GET", f"/api/report?task={task_id}"))
     return result
 
 
@@ -159,6 +188,7 @@ def main(argv=None) -> int:
     if not a.create:
         for t in tasks:
             print(f"--- would create: {t['body']['name']} (company scope: {t['host']})\n{t['body']['goal']}\n")
+            print("Deny constraints:\n" + "\n".join(f"- {d}" for d in t["deny"]) + "\n")
         print(f"{len(tasks)} task(s). Re-run with --create once the owner approves.")
         return 0
     api = Artex(load_env())
@@ -166,6 +196,8 @@ def main(argv=None) -> int:
     for t in tasks:
         t["body"]["company_ids"] = [api.company_for(t["asset"], t["host"])]
         resp = api.post("/api/tasks", t["body"])
+        for text in t["deny"]:
+            api.post(f"/api/tasks/{resp.get('id')}/constraints", {"kind": "deny", "text": text})
         created.append({"task_id": resp.get("id"), "name": t["body"]["name"]})
         print(f"[artex] created task {resp.get('id')}: {t['body']['name']}", file=sys.stderr)
     if a.out:

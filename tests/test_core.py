@@ -175,6 +175,8 @@ class ArtexPlan(unittest.TestCase):
         self.assertIn("at most 5 requests", body["goal"])
         self.assertIn("Do not download, build or run third-party exploit", body["goal"])
         self.assertEqual(tasks[0]["host"], "100.84.0.5")
+        self.assertTrue(any("port other than 8095" in d for d in tasks[0]["deny"]))
+        self.assertTrue(any("Do not develop an exploit" in d for d in tasks[0]["deny"]))
 
 
 class RuntimeRecords(unittest.TestCase):
