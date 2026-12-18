@@ -42,10 +42,12 @@ def load_toml(path: Path) -> dict:
 
 def triage(ctx: dict, cfg: dict, scope: dict, cache: Cache, out: Path) -> dict:
     assets, comps, notes = inventory.build(ctx, cfg)
-    findings = matcher.match_osv(comps, assets, cache) + matcher.match_runtimes(comps, assets, cfg, cache)
+    oc_rows = matcher.fetch_opencve(cache, notes)
+    findings = matcher.match_osv(comps, assets, cache) + matcher.match_runtimes(
+        comps, assets, cfg, cache, extra_cves=[r["cve_id"] for r in oc_rows or []])
     findings = matcher.merge(findings)
     matcher.enrich(findings, cache)
-    watched = matcher.tag_opencve(findings, cache, notes)
+    watched = matcher.tag_opencve(findings, oc_rows)
     for f in findings:
         rules.decide(f, cfg["thresholds"])
     rules.flag_reviews(findings, cfg)

@@ -94,7 +94,9 @@ def match_osv(comps: list[Component], assets: dict[str, Asset], cache: Cache) ->
     return out
 
 
-def match_runtimes(comps: list[Component], assets: dict[str, Asset], cfg: dict, cache: Cache) -> list[Finding]:
+def match_runtimes(comps: list[Component], assets: dict[str, Asset], cfg: dict, cache: Cache,
+                   extra_cves: list[str] | None = None) -> list[Finding]:
+    """extra_cves: more candidate CVE ids (e.g. OpenCVE subscriptions); their CVE records are checked too."""
     out = []
     for comp in [c for c in comps if c.layer == "runtime"]:
         rcfg = cfg.get("runtimes", {}).get(comp.name)
@@ -112,15 +114,20 @@ def match_runtimes(comps: list[Component], assets: dict[str, Asset], cfg: dict, 
                     if lab in LABEL_SCORE:
                         found[cve].cvss, found[cve].cvss_source = LABEL_SCORE[lab], f"estimated-from-label:{lab}"
         products = {tuple(p) for p in rcfg.get("products", [])}
-        recent = nvd.recent(rcfg["nvd_keyword"], set(rcfg.get("cna_ids", [])), cache)
-        log(f"runtime {comp.name} {comp.version}: checking {len(recent)} recent CVE records from the CNA")
+        try:
+            recent = nvd.recent(rcfg["nvd_keyword"], set(rcfg.get("cna_ids", [])), cache)
+        except Exception as e:  # NVD rate limits are common; OpenCVE candidates still get checked
+            log(f"runtime {comp.name}: NVD unavailable ({e}); using other candidates only")
+            recent = []
+        recent = sorted(set(recent) | set(extra_cves or []))
+        log(f"runtime {comp.name} {comp.version}: checking {len(recent)} candidate CVE records")
         with ThreadPoolExecutor(8) as pool:
             records = dict(zip(recent, pool.map(lambda c: cverecord.get(c, cache), recent)))
         for cve, rec in records.items():
             if not rec:
                 continue
             for aff in rec.get("containers", {}).get("cna", {}).get("affected", []):
-                if (aff.get("vendor", "").lower(), aff.get("product", "").lower()) not in products:
+                if not _product_match(aff, products):
                     continue
                 hits = [in_cve_affected(comp.version, v) for v in aff.get("versions", [])]
                 if any(h is True for h in hits):
@@ -130,10 +137,16 @@ def match_runtimes(comps: list[Component], assets: dict[str, Asset], cfg: dict, 
                     f.summary = f.summary or cverecord.summary(rec)
                     f.fixed_version = fixed or f.fixed_version
                     f.references = f.references or cverecord.references(rec)
-                    f.sources = sorted(set(f.sources + ["nvd-recent", "cve-record"]))
+                    f.sources = sorted(set(f.sources + ["cve-record"]))
                     found[cve] = f
         out += found.values()
     return out
+
+
+def _product_match(aff: dict, products: set[tuple]) -> bool:
+    """CNA records sometimes leave the vendor as "n/a" (PostgreSQL does): then match on product alone."""
+    vendor, product = aff.get("vendor", "").lower().strip(), aff.get("product", "").lower().strip()
+    return any(product == p and (vendor == v or vendor in ("n/a", "", "*")) for v, p in products)
 
 
 def merge(findings: list[Finding]) -> list[Finding]:
@@ -178,15 +191,20 @@ def enrich(findings: list[Finding], cache: Cache) -> None:
                 f.summary = cverecord.summary(rec)[:300]
 
 
-def tag_opencve(findings: list[Finding], cache: Cache, notes: list[str]) -> dict | None:
-    """Tag findings whose CVE is in the OpenCVE project; return the unmatched watched CVEs."""
+def fetch_opencve(cache: Cache, notes: list[str]) -> list[dict] | None:
     if not opencve.enabled():
         notes.append("OpenCVE not configured (OPENCVE_TOKEN / OPENCVE_ORG / OPENCVE_PROJECT); advisory feed skipped")
         return None
     try:
-        rows = opencve.project_cves(cache)
+        return opencve.project_cves(cache)
     except Exception as e:  # an advisory feed outage must not stop triage
         notes.append(f"OpenCVE unavailable: {e}")
+        return None
+
+
+def tag_opencve(findings: list[Finding], rows: list[dict] | None) -> dict | None:
+    """Tag findings whose CVE is in the OpenCVE project; return the unmatched watched CVEs."""
+    if rows is None:
         return None
     watched = {r["cve_id"]: r for r in rows}
     hit = set()

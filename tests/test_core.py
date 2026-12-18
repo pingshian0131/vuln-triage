@@ -175,3 +175,19 @@ class ArtexPlan(unittest.TestCase):
         self.assertIn("at most 5 requests", body["goal"])
         self.assertIn("Do not download, build or run third-party exploit", body["goal"])
         self.assertEqual(tasks[0]["host"], "100.84.0.5")
+
+
+class RuntimeRecords(unittest.TestCase):
+    def test_vendor_na_matches_on_product(self):
+        from vuln_triage.triage.matcher import _product_match
+        prods = {("postgresql", "postgresql")}
+        self.assertTrue(_product_match({"vendor": "n/a", "product": "PostgreSQL"}, prods))
+        self.assertTrue(_product_match({"vendor": "PostgreSQL", "product": "PostgreSQL"}, prods))
+        self.assertFalse(_product_match({"vendor": "PostgreSQL", "product": "psqlODBC"}, prods))
+        self.assertFalse(_product_match({"vendor": "DALIBO", "product": "PostgreSQL Anonymizer"}, prods))
+
+    def test_postgres_minor_ranges(self):
+        e = {"version": "17", "lessThan": "17.12", "status": "affected"}
+        self.assertFalse(versions.in_cve_affected("17.12", e))
+        self.assertTrue(versions.in_cve_affected("17.6", e))
+        self.assertFalse(versions.in_cve_affected("16.9", e))

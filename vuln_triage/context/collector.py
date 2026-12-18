@@ -169,7 +169,8 @@ def container_details(cid, inspect):
         "app_npm": None,
         "tooling_npm": [],
     }
-    for rt, cmd in (("node", ["node", "--version"]), ("python", ["python3", "--version"])):
+    for rt, cmd in (("node", ["node", "--version"]), ("python", ["python3", "--version"]),
+                    ("postgres", ["postgres", "--version"])):
         v = run(ex + cmd).strip()
         if v:
             details["runtimes"][rt] = v.split()[-1].lstrip("v")

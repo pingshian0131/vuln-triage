@@ -51,6 +51,11 @@ cna_ids = ["ce714d77-add3-4f53-aff5-83d477b104bb"]   # OpenJS Foundation
 products = [["nodejs", "node"], ["nodejs", "node.js"]]
 nodejs_core_db = true
 
+[runtimes.postgres]
+nvd_keyword = "PostgreSQL"
+cna_ids = ["f86ef6dc-4d3a-42ad-8f28-e6d5547a5007"]    # PostgreSQL
+products = [["postgresql", "postgresql"]]
+
 [review]
 # Findings sent to the review hook (LLM / ARTEX): P0, P1, NeedsReview, and critical CVSS with no EPSS yet.
 critical_without_epss = true

@@ -99,4 +99,7 @@ without `--create`.
 - Images with no package database (scratch, distroless) are reported as not checked.
 - Host libraries are rated without exposure, since a library cannot be tied to one process.
 - Without `sudo -n ss -p`, listening sockets have no process names and host service exposure is unknown.
-- Runtime detection covers Node.js today; Python and others need a CNA entry in `config/triage.toml`.
+- Runtime detection covers Node.js and PostgreSQL (both are built from source in their official images, so
+  package scanners do not see them). Others need a `[runtimes.<name>]` entry in `config/triage.toml`.
+- Libraries bundled inside a runtime (for example undici inside Node.js) are only covered when the runtime's own
+  advisories list them.
