@@ -1,0 +1,38 @@
+{
+ "schema": 1,
+ "collected_at": "2026-12-18T00:00:00Z",
+ "host": {"hostname": "demo-host", "kernel": "6.8.0-151-generic",
+          "os_release": {"ID": "ubuntu", "VERSION_ID": "24.04", "VERSION": "24.04.5 LTS (Noble Numbat)"},
+          "ips": [{"iface": "eth0", "ip": "45.61.0.10"}, {"iface": "tailscale0", "ip": "100.84.0.5"}]},
+ "virtualization": "kvm",
+ "packages": [
+  {"name": "openssh-server", "version": "1:9.6p1-3ubuntu13.5", "source": "openssh", "source_version": "1:9.6p1-3ubuntu13.5", "manager": "dpkg"},
+  {"name": "nodejs", "version": "18.19.1+dfsg-6ubuntu5", "source": "nodejs", "source_version": "18.19.1+dfsg-6ubuntu5", "manager": "dpkg"},
+  {"name": "intel-microcode", "version": "3.20240514.0ubuntu0.24.04.1", "source": "intel-microcode", "source_version": "3.20240514.0ubuntu0.24.04.1", "manager": "dpkg"},
+  {"name": "libxml2", "version": "2.9.14+dfsg-1.3ubuntu3", "source": "libxml2", "source_version": "2.9.14+dfsg-1.3ubuntu3", "manager": "dpkg"},
+  {"name": "linux-modules-6.8.0-151-generic", "version": "6.8.0-151.151", "source": "linux", "source_version": "6.8.0-151.151", "manager": "dpkg"},
+  {"name": "linux-modules-6.8.0-155-generic", "version": "6.8.0-155.155", "source": "linux", "source_version": "6.8.0-155.155", "manager": "dpkg"}
+ ],
+ "processes": ["sshd", "dockerd", "systemd"],
+ "kernel_modules": {"loaded": ["nf_conntrack"], "available": ["nf_conntrack", "rnbd_server"], "builtin": []},
+ "services": ["ssh.service", "docker.service"],
+ "listeners": [
+  {"proto": "tcp", "address": "0.0.0.0", "port": 22, "process": "sshd"},
+  {"proto": "tcp", "address": "100.84.0.5", "port": 8095, "process": "docker-proxy"}
+ ],
+ "containers": [
+  {"id": "abc", "name": "web", "image": "registry.example/web:main", "image_id": "sha256:1", "labels": {},
+   "status": "running", "networks": ["app"],
+   "published_ports": [{"container_port": "3000/tcp", "host_ip": "100.84.0.5", "host_port": "8095"}],
+   "os_release": {"ID": "alpine", "VERSION_ID": "3.25.1"},
+   "packages": [{"name": "busybox", "version": "1.38.0-r9", "source": "busybox", "source_version": "1.38.0-r9", "manager": "apk"}],
+   "runtimes": {"node": "26.15.0"},
+   "app_npm": {"lockfile": "/app/package-lock.json", "packages": [
+     {"name": "express", "version": "5.3.0", "dev": false, "path": "node_modules/express"},
+     {"name": "eslint", "version": "9.0.0", "dev": true, "path": "node_modules/eslint"}]},
+   "tooling_npm": [{"name": "tar", "version": "7.5.22", "path": "/usr/local/lib/node_modules/npm/node_modules/tar"}]},
+  {"id": "def", "name": "db", "image": "postgres:17-alpine", "image_id": "sha256:2", "labels": {}, "status": "running",
+   "networks": ["app"], "published_ports": [], "os_release": {"ID": "alpine", "VERSION_ID": "3.25.1"},
+   "packages": [], "runtimes": {}, "app_npm": null, "tooling_npm": []}
+ ]
+}

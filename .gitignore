@@ -3,5 +3,5 @@ __pycache__/
 *.pyc
 .cache/
 .venv/
-tests/fixtures/*-context.json
+tests/fixtures/racknerd-context.json
 state/
