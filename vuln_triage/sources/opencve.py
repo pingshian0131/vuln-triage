@@ -1,35 +1,61 @@
-"""OpenCVE (optional): CVEs for the vendors/products you subscribed to.
+"""OpenCVE API v2 (optional): CVEs matching the vendors/products a project subscribes to.
 
-Set OPENCVE_USERNAME and OPENCVE_PASSWORD (and OPENCVE_URL for a self-hosted instance).
-Without them this source is skipped. It is used for "new advisory for something you
-care about" alerts; matching against installed versions is done with OSV and CVE records.
+Needs an organization API token (Authorization: Bearer opc_org.<id>.<secret>):
+  OPENCVE_TOKEN, OPENCVE_ORG, OPENCVE_PROJECT, and OPENCVE_URL for a self-hosted instance.
+Without them this source is skipped.
+
+Role in triage: an advisory feed. Subscribed CVEs that match an installed component are tagged
+"opencve"; recently updated subscribed CVEs that match nothing installed are listed in the report,
+so "we watched it and it does not apply here" is visible instead of silent.
 """
 from __future__ import annotations
 
-import base64
+import datetime as dt
 import os
+import urllib.parse
 
 from ..cache import HOUR, Cache
 from ..http import get_json
 
 
 def enabled() -> bool:
-    return bool(os.environ.get("OPENCVE_USERNAME") and os.environ.get("OPENCVE_PASSWORD"))
+    return all(os.environ.get(k) for k in ("OPENCVE_TOKEN", "OPENCVE_ORG", "OPENCVE_PROJECT"))
 
 
-def subscribed_cves(cache: Cache, pages: int = 3) -> list[dict]:
+def _base() -> str:
+    return os.environ.get("OPENCVE_URL", "https://app.opencve.io").rstrip("/") + "/api/v2"
+
+
+def _hdr() -> dict:
+    return {"Authorization": f"Bearer {os.environ['OPENCVE_TOKEN']}"}
+
+
+def project_cves(cache: Cache, days: int = 30, max_pages: int = 10) -> list[dict]:
+    """Subscribed CVEs updated in the last `days` days: [{cve_id, title, updated_at}]."""
     if not enabled():
         return []
-    base = os.environ.get("OPENCVE_URL", "https://app.opencve.io").rstrip("/")
-    token = base64.b64encode(f"{os.environ['OPENCVE_USERNAME']}:{os.environ['OPENCVE_PASSWORD']}".encode()).decode()
-    hdr = {"Authorization": f"Basic {token}"}
+    org = urllib.parse.quote(os.environ["OPENCVE_ORG"])
+    proj = urllib.parse.quote(os.environ["OPENCVE_PROJECT"])
+    cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).isoformat()
 
     def fetch():
-        out = []
-        for page in range(1, pages + 1):
-            d = get_json(f"{base}/api/cve?page={page}", headers=hdr)
-            out += d.get("results", [])
-            if not d.get("next"):
+        out, url = [], f"{_base()}/organizations/{org}/projects/{proj}/cves?page_size=100"
+        for _ in range(max_pages):
+            d = get_json(url, headers=_hdr())
+            out += [{k: r.get(k) for k in ("cve_id", "title", "updated_at")} for r in d.get("results", [])]
+            url = d.get("next")
+            if not url:
                 break
         return out
-    return cache.get("opencve-subscribed", 6 * HOUR, fetch)
+
+    rows = cache.get(f"opencve-project-{org}-{proj}", 6 * HOUR, fetch)
+    return [r for r in rows if (r.get("updated_at") or "") >= cutoff]
+
+
+def subscriptions(cache: Cache) -> dict:
+    if not enabled():
+        return {}
+    org = urllib.parse.quote(os.environ["OPENCVE_ORG"])
+    proj = urllib.parse.quote(os.environ["OPENCVE_PROJECT"])
+    return cache.get(f"opencve-subs-{org}-{proj}", 6 * HOUR,
+                     lambda: get_json(f"{_base()}/organizations/{org}/projects/{proj}/subscriptions", headers=_hdr()))

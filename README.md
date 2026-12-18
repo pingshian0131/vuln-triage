@@ -59,20 +59,40 @@ python3 -m unittest                                            # offline tests
 API responses are cached in `~/.cache/vuln-triage` (KEV 6 h, EPSS and OSV advisories 1 day,
 OSV queries 6 h). If an API fails, a stale cached copy is used rather than nothing.
 
-Optional environment:
+Secrets go in `~/.config/vuln-triage/env` (KEY=VALUE lines, `chmod 600`; the tools refuse a
+file other users can read). Values already set in the environment take precedence.
 
 | Variable | Use |
 |---|---|
+| `OPENCVE_TOKEN`, `OPENCVE_ORG`, `OPENCVE_PROJECT` | OpenCVE API v2 organization token (`opc_org.…`) and the project whose subscriptions to read. `OPENCVE_URL` for a self-hosted instance. |
+| `ARTEX_PASSWORD` (or `ARTEX_TOKEN`), `ARTEX_BASE` | ARTEX server for verification tasks. |
 | `NVD_API_KEY` | Higher NVD rate limit for runtime CVE discovery. |
-| `OPENCVE_USERNAME`, `OPENCVE_PASSWORD`, `OPENCVE_URL` | OpenCVE subscriptions as an advisory feed. |
 | `VULN_TRIAGE_REVIEW_CMD` | Command that receives `review.json` on stdin (e.g. a script that notifies an agent). |
+
+**OpenCVE** is used as an advisory feed: subscribed CVEs that match installed software are tagged
+`opencve`, and subscribed CVEs updated in the last 30 days that match nothing installed are listed
+in the report, so a watched advisory that does not apply is visible rather than silent.
 
 ## Review hook and active verification
 
 Findings rated P0, P1 or NeedsReview, and critical findings with no EPSS score yet, are written
-to `review.json` with a question for a reviewer (an LLM agent). Only assets listed in
-`config/assets.toml` `[scope]` are marked `verification_allowed`; an agent may run a scoped,
-non-destructive verification task against those (for example with ARTEX) and nothing else.
+to `review.json` with a question for a reviewer (an LLM agent).
+
+Only assets listed in `config/assets.toml` `[scope]` are marked `verification_allowed`. For those,
+`vuln_triage.integrations.artex` turns review items into ARTEX tasks:
+
+```bash
+python3 -m vuln_triage.integrations.artex out/x/review.json            # print the tasks it would create
+python3 -m vuln_triage.integrations.artex out/x/review.json --create   # create them (owner approval first)
+python3 -m vuln_triage.integrations.artex --wait <task-id> -o out/x    # wait, save findings
+```
+
+Each task is pinned to one URL and carries hard rules: no other ports or hosts, a request budget,
+no denial of service, no third-party exploit code, a health check after risky requests. Optional
+per-CVE guidance (`[verify."CVE-…"]` in `assets.toml`) tells it what to check. ARTEX scopes work per
+host, not per port, so the port limit relies on the goal text plus ARTEX's target gate (operator
+approval for new targets) and `coverage_enabled: false` (no scope growth). Tasks are never created
+without `--create`.
 
 ## Known limits
 

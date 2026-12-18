@@ -14,6 +14,7 @@ import sys
 import tomllib
 from pathlib import Path
 
+from . import envfile
 from .cache import Cache
 from .context import inventory
 from .report import json_report, markdown
@@ -44,6 +45,7 @@ def triage(ctx: dict, cfg: dict, scope: dict, cache: Cache, out: Path) -> dict:
     findings = matcher.match_osv(comps, assets, cache) + matcher.match_runtimes(comps, assets, cfg, cache)
     findings = matcher.merge(findings)
     matcher.enrich(findings, cache)
+    watched = matcher.tag_opencve(findings, cache, notes)
     for f in findings:
         rules.decide(f, cfg["thresholds"])
     rules.flag_reviews(findings, cfg)
@@ -52,7 +54,7 @@ def triage(ctx: dict, cfg: dict, scope: dict, cache: Cache, out: Path) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     meta = {"host": ctx["host"]["hostname"], "collected_at": ctx["collected_at"],
             "triaged_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "assets": len(assets), "components": len(comps), "notes": notes,
+            "assets": len(assets), "components": len(comps), "notes": notes, "opencve": watched,
             "images": {c["name"]: c.get("image_id") for c in ctx.get("containers", [])}}
     queue = hooks.review_queue(findings, scope)
     doc = json_report.write(out / "triage.json", meta, findings)
@@ -76,6 +78,7 @@ def main(argv=None) -> int:
     r.add_argument("--assets", type=Path, default=ROOT / "config" / "assets.toml")
     r.add_argument("--offline", action="store_true", help="use cached API data only")
     a = ap.parse_args(argv)
+    envfile.load()
 
     if a.cmd == "collect":
         json.dump(collect(a.ssh, a.ssh_config), sys.stdout, indent=1)

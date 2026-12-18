@@ -3,3 +3,14 @@
 
 [scope]
 "deploy-watchdog-demo-site-1" = "http://100.84.251.94:8095"
+
+# Optional per-CVE guidance for verification tasks: what to check, request budget, health endpoint.
+[verify."CVE-2026-143945"]
+hint = """First read GET /version.json (sha, built_at, started_at) and the response headers to fingerprint the build;
+the triage found Node.js 26.15.0 in the container (affected: 26.0.0 to before 26.15.1). The JSON attack surface is
+POST /api/feedback (Content-Type: application/json, 10 kB limit; it stores the body and returns only an id, it never
+echoes parsed JSON back, so the advisory's RCE precondition is absent). Send a handful of malformed and deeply nested
+JSON documents within the size limit, and after each one check that GET /healthz still returns ok and the
+process did not restart (started_at in /version.json is unchanged; it changes on every process start). Report whether malformed JSON can crash the service."""
+max_requests = 30
+health_path = "/healthz"

@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from ..cache import Cache
 from ..cvss import LABEL_SCORE, base_score
 from ..models import Asset, Component, Finding
-from ..sources import cverecord, epss, kev, nodejs_core, nvd, osv
+from ..sources import cverecord, epss, kev, nodejs_core, nvd, opencve, osv
 from ..versions import in_cve_affected
 
 CVE_RE = re.compile(r"CVE-\d{4}-\d{4,}")
@@ -176,3 +176,24 @@ def enrich(findings: list[Finding], cache: Cache) -> None:
                 f.cvss, f.cvss_vector, f.cvss_source = sc, vec, "cve-record"
             if not f.summary:
                 f.summary = cverecord.summary(rec)[:300]
+
+
+def tag_opencve(findings: list[Finding], cache: Cache, notes: list[str]) -> dict | None:
+    """Tag findings whose CVE is in the OpenCVE project; return the unmatched watched CVEs."""
+    if not opencve.enabled():
+        notes.append("OpenCVE not configured (OPENCVE_TOKEN / OPENCVE_ORG / OPENCVE_PROJECT); advisory feed skipped")
+        return None
+    try:
+        rows = opencve.project_cves(cache)
+    except Exception as e:  # an advisory feed outage must not stop triage
+        notes.append(f"OpenCVE unavailable: {e}")
+        return None
+    watched = {r["cve_id"]: r for r in rows}
+    hit = set()
+    for f in findings:
+        if f.vuln_id in watched:
+            f.sources = sorted(set(f.sources + ["opencve"]))
+            hit.add(f.vuln_id)
+    unmatched = sorted((r for c, r in watched.items() if c not in hit), key=lambda r: r.get("updated_at") or "", reverse=True)
+    log(f"OpenCVE: {len(watched)} subscribed CVEs updated in 30 days, {len(hit)} match installed software")
+    return {"updated_30d": len(watched), "matched": sorted(hit), "unmatched": unmatched}

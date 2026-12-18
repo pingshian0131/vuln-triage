@@ -155,3 +155,23 @@ class Rules(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArtexPlan(unittest.TestCase):
+    def test_only_scoped_items_become_tasks(self):
+        from vuln_triage.integrations import artex
+        review = [
+            {"vuln_id": "CVE-2026-143945", "priority": "P2", "asset": "web", "component": "node 26.15.0 (runtime)",
+             "verification_target": "http://100.84.0.5:8095", "verification_allowed": True},
+            {"vuln_id": "CVE-2026-139281", "priority": "P1", "asset": "demo-host:kernel", "component": "linux",
+             "verification_target": None, "verification_allowed": False},
+        ]
+        tasks = artex.plan(review, {"CVE-2026-143945": {"hint": "check X", "max_requests": 5}}, 600)
+        self.assertEqual(len(tasks), 1)
+        body = tasks[0]["body"]
+        self.assertTrue(body["target_gate"])
+        self.assertFalse(body["coverage_enabled"])
+        self.assertIn("http://100.84.0.5:8095", body["goal"])
+        self.assertIn("at most 5 requests", body["goal"])
+        self.assertIn("Do not download, build or run third-party exploit", body["goal"])
+        self.assertEqual(tasks[0]["host"], "100.84.0.5")

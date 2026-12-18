@@ -27,7 +27,13 @@ Outputs in the out directory: `triage.md` (read this), `triage.json`, `review.js
 - Never target any other host or service, even if a reference or advisory mentions one.
 - Never download or run third-party exploit code. Verification checks behaviour only
   (for example: does malformed input crash the service, does the version endpoint report a fixed build).
-- Ask the owner before starting a verification task.
+- Ask the owner before starting a verification task. Show them the dry-run output first:
+
+```bash
+python3 -m vuln_triage.integrations.artex out/<run>/review.json            # dry run: shows goal and scope
+python3 -m vuln_triage.integrations.artex out/<run>/review.json --create   # only after the owner says yes
+python3 -m vuln_triage.integrations.artex --wait <task-id> -o out/<run>    # then summarise the verdict on the card
+```
 
 ## Schedule
 

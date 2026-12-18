@@ -71,6 +71,17 @@ def render(meta: dict, findings: list[Finding], review: list[dict]) -> str:
                     act = act.replace("{fix}", max(fixes, key=cmp_to_key(_vcmp)))
                 L.append(f"| {asset} | {name} {ver} ({layer}) | {len(fs)}: {_cell(ids)} | {mx} | {_cell(why)} | {_cell(act)} |")
 
+    oc = meta.get("opencve")
+    if oc:
+        L += ["", "## OpenCVE subscriptions", "",
+              f"{oc['updated_30d']} subscribed CVEs were updated in the last 30 days; "
+              f"{len(oc['matched'])} match installed software (tagged `opencve` above).", ""]
+        if oc["unmatched"]:
+            L += ["Watched but not affecting anything installed here:", ""]
+            L += [f"- {r['cve_id']}: {_cell(r.get('title') or '')[:120]}" for r in oc["unmatched"][:20]]
+            if len(oc["unmatched"]) > 20:
+                L.append(f"- … and {len(oc['unmatched']) - 20} more (see triage.json)")
+
     if review:
         L += ["", "## Sent to review", "",
               "These go to the review hook (LLM re-check; ARTEX verification only for targets in scope).", ""]
